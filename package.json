@@ -1,7 +1,7 @@
 {
   "name": "ccr-map-wechat-workbench",
   "productName": "CCR 地图获客工作台",
-  "version": "1.2.10",
+  "version": "1.2.11",
   "description": "高德地图商户采集、号码筛选、微信操作录制与智能识别条件宏工作台",
   "main": "src/main.js",
   "private": true,

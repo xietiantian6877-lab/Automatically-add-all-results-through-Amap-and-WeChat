@@ -76,6 +76,12 @@ function fixture(rows, { query = '', tags = [], batchId = 'main' } = {}) {
     setTags(values) {
       context.fixtureTags = values;
       evaluate('phoneTagFilters = new Set(fixtureTags);');
+    },
+    toggleTag(value, checked) {
+      const input = tagInputs.find(item => item.value === value);
+      assert.ok(input, 'test tag must have a real checkbox');
+      input.checked = checked;
+      input.onchange();
     }
   };
 }
@@ -225,25 +231,83 @@ test('selection summary counts matching, selected, and selected-outside-filter r
   assert.match(summaries, /筛选外[^\d]*2/);
 });
 
-test('checkbox controls add and remove status filters and reset restores every status', () => {
+test('tag checkboxes immediately select the matching union and reset clears the current batch', () => {
   const app = fixture([
     row('sent', { 微信已发送: '已发送' }),
     row('added', { 微信已添加: '已添加' }), row('empty')
   ]);
-  const sent = app.tagInputs.find(input => input.value === '微信已发送');
-  const added = app.tagInputs.find(input => input.value === '微信已添加');
-  sent.checked = true;
-  sent.onchange();
+  app.selectIndexes([2]);
+  app.evaluate("checkedPhoneKeys.add('other:keep:0');");
+  app.toggleTag('微信已发送', true);
   assert.deepEqual(app.names(), ['sent']);
-  added.checked = true;
-  added.onchange();
+  assert.deepEqual(app.selectedNames(), ['sent']);
+  app.toggleTag('微信已添加', true);
   assert.deepEqual(app.names(), ['sent', 'added']);
-  sent.checked = false;
-  sent.onchange();
+  assert.deepEqual(app.selectedNames(), ['sent', 'added']);
+  app.toggleTag('微信已发送', false);
   assert.deepEqual(app.names(), ['added']);
+  assert.deepEqual(app.selectedNames(), ['added']);
+  app.domChecks.push({ checked: true, value: app.evaluate('rowKey(fixtureRows[1], 1)') });
   app.element('#resetPhoneTags').onclick();
   assert.deepEqual(app.names(), ['sent', 'added', 'empty']);
+  assert.deepEqual(app.selectedNames(), []);
+  assert.equal(app.evaluate("checkedPhoneKeys.has('other:keep:0')"), true);
   assert.equal(app.tagInputs.some(input => input.checked), false);
+});
+
+test('unchecking the last tag clears selection while showing all valid rows', () => {
+  const app = fixture([
+    row('added', { 微信已添加: '已添加' }), row('empty'),
+    row('no-phone', { 微信已添加: '已添加', 平台展示电话: '' })
+  ]);
+  app.evaluate("checkedPhoneKeys.add('other:keep:0');");
+  app.toggleTag('微信已添加', true);
+  assert.deepEqual(app.selectedNames(), ['added']);
+  app.domChecks.push({ checked: true, value: app.evaluate('rowKey(fixtureRows[0], 0)') });
+  app.toggleTag('微信已添加', false);
+  assert.deepEqual(app.names(), ['added', 'empty']);
+  assert.deepEqual(app.selectedNames(), []);
+  assert.match(app.element('#phoneSelectionSummary').textContent, /筛选 2 条 · 已选 0 条/);
+  assert.equal(app.evaluate("checkedPhoneKeys.has('other:keep:0')"), true);
+});
+
+test('tag auto-selection respects keywords and valid phones and deduplicates overlapping tags', () => {
+  const app = fixture([
+    row('Shanghai added', { 微信已添加: '已添加' }, '上海'),
+    row('Shanghai both', { 微信已添加: '已添加', 微信已发送: '已发送' }, '上海'),
+    row('Beijing added', { 微信已添加: '已添加' }, '北京'),
+    row('Shanghai invalid', { 微信已添加: '已添加', 平台展示电话: '待补充' }, '上海'),
+    row('Shanghai empty', {}, '上海')
+  ], { query: '上海' });
+  app.selectIndexes([2, 4]);
+  app.toggleTag('微信已添加', true);
+  app.toggleTag('微信已发送', true);
+  assert.deepEqual(app.selectedNames(), ['Shanghai added', 'Shanghai both']);
+  assert.equal(app.selectedCount(), 2);
+  assert.equal(app.element('#phoneFilter').value, '上海');
+  assert.match(app.element('#phoneSelectionSummary').textContent, /筛选 2 条 · 已选 2 条/);
+});
+
+test('tag checkbox selects every matching row beyond the visible 1000-row limit', () => {
+  const rows = Array.from({ length: 1307 }, (_, i) => row(`added-${i}`, { 微信已添加: '已添加' }));
+  rows.push(row('excluded', { 微信已发送: '已发送' }));
+  const app = fixture(rows);
+  app.toggleTag('微信已添加', true);
+  assert.equal(app.selectedCount(), 1307);
+  assert.equal(app.evaluate('checkedPhoneKeys.has(rowKey(fixtureRows[1306], 1306))'), true);
+  assert.equal(app.selectedNames().includes('excluded'), false);
+  assert.equal((app.element('#phoneList').innerHTML.match(/class="phone-row"/g) || []).length, 1000);
+  assert.match(app.element('#phoneSelectionSummary').textContent, /筛选 1307 条 · 已选 1307 条/);
+});
+
+test('untagged checkbox auto-selects and users can still uncheck an individual row', () => {
+  const app = fixture([row('empty-one'), row('empty-two'), row('added', { 微信已添加: '已添加' })]);
+  app.toggleTag('untagged', true);
+  assert.deepEqual(app.selectedNames(), ['empty-one', 'empty-two']);
+  app.domChecks.push({ checked: false, value: app.evaluate('rowKey(fixtureRows[0], 0)') });
+  app.element('#phoneList').onchange();
+  assert.deepEqual(app.selectedNames(), ['empty-two']);
+  assert.equal(app.tagInputs.find(input => input.value === 'untagged').checked, true);
 });
 
 test('clear-selection button refreshes summary and disabled controls immediately', () => {
