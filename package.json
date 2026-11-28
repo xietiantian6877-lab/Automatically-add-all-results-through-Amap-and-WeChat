@@ -1,0 +1,17 @@
+{
+  "name": "ccr-map-wechat-workbench",
+  "productName": "CCR 地图获客工作台",
+  "version": "1.2.9",
+  "description": "高德地图商户采集、号码筛选、微信操作录制与智能识别条件宏工作台",
+  "main": "src/main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "check": "node --check src/amap-loader.js && node --check src/calibration-preload.js && node --check src/calibration.js && node --check src/classification.js && node --check src/library-sync.js && node --check src/macro-runner.js && node --check src/main.js && node --check src/native-host-client.js && node --check src/position-editor.js && node --check src/position-picker.js && node --check src/position-preload.js && node --check src/preload.js && node --check src/renderer.js && node --check src/resource-map.js && node --check src/resource-service.js && node --check src/smart-macro-ui.js && node --check src/vision-controller.js && node --check src/vision-service.js && node --check src/workbench-enhancements.js && node --check src/workbench-map.js",
+    "test:macro": "node --test work/test-macro.cjs work/test-main-macro.cjs work/test-main-host.cjs work/test-vision-preview.cjs work/test-dynamic-target.cjs work/test-vision-alignment.cjs work/test-record-focus.cjs work/test-run-recovery.cjs work/test-oct12.cjs work/test-resource-expansion.cjs",
+    "test:library": "node --test work/test-library-filter.cjs"
+  },
+  "dependencies": {
+    "electron": "^31.7.7"
+  }
+}

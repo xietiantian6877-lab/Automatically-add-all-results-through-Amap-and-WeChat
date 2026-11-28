@@ -1,0 +1,3 @@
+html,body{margin:0;height:100%;background:rgba(105,60,180,.07);cursor:crosshair;overflow:hidden;font:13px 'Microsoft YaHei',sans-serif}.hint{position:absolute;top:8px;left:8px;right:8px;padding:10px;background:#1d1439ed;border:1px solid #ba92ff;border-radius:8px;color:white;display:flex;justify-content:space-between;align-items:center}button{color:white;background:#563794;border:1px solid #b996ff;border-radius:5px;padding:5px 10px;cursor:pointer}#cross{position:absolute;pointer-events:none;width:20px;height:20px;border:2px solid #b17bff;border-radius:50%;transform:translate(-50%,-50%)}
+
+.hint{pointer-events:none}.hint button{pointer-events:auto}

@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>CCR 地图获客工作台</title>
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="three-column.css">
+  <link rel="stylesheet" href="smart-macro.css">
+  <link rel="stylesheet" href="workbench-update.css">
+</head>
+<body>
+  <main class="workspace">
+    <section class="map-panel panel data-panel">
+      <div class="panel-head"><div><b>地图搜索</b><span id="searchScope">中国 · 全国</span></div><div class="seg"><button class="active" data-view="search">搜索</button><button data-view="library">筛选库</button></div></div>
+      <div id="searchView" class="view active">
+        <div class="form-grid">
+          <label>搜索范围<select id="scopeMode"><option value="selected">省市范围</option><option value="nationwide">全国范围</option></select></label>
+          <label id="depthField" hidden>全国搜索深度<select id="searchDepth"><option value="1">快速 · 每区域最多 25 家</option><option value="4" selected>标准 · 每区域最多 100 家</option><option value="8">深入 · 每区域最多 200 家</option></select></label>
+          <label class="key-field">高德 API Key<input id="apiKey" type="password" autocomplete="off"><button id="toggleKey" class="inside">显示</button></label>
+          <label>省份<select id="province"></select></label><label>城市（可多选）<button id="cityToggle" class="select-button" type="button" aria-controls="cityMenu" aria-expanded="false">选择城市 <span id="cityCount">0</span></button></label>
+          <div id="cityMenu" class="city-menu" hidden></div>
+          <label class="keyword">关键词<input id="keyword" value="台球俱乐部" placeholder="例如：台球俱乐部"></label>
+          <button id="searchBtn" class="primary">开始搜索</button>
+          <button id="cancelSearch" class="danger" type="button" hidden>停止全国搜索</button>
+        </div>
+        <details class="column-picker"><summary>导出列 <span>点击勾除不需要的列</span></summary><div id="columnList"></div></details>
+        <div class="result-head"><div><b>搜索结果</b><span id="resultMeta">尚未搜索</span></div><button id="exportBtn" class="purple-soft" disabled>重新导出 XLSX</button></div>
+        <div class="table-scroll"><table><thead id="resultHead"></thead><tbody id="resultBody"></tbody></table></div>
+      </div>
+      <div id="libraryView" class="view">
+        <div class="library-toolbar"><select id="batchSelect" aria-label="筛选库批次"></select><input id="phoneFilter" placeholder="筛选商家 / 电话 / 城市" aria-label="筛选商家、电话或城市"><button id="downloadImportTemplate" class="ghost" type="button">下载导入模板</button><button id="importLibrary" class="purple-soft" type="button">导入 Excel</button><button id="selectAllPhones" class="ghost" type="button" title="仅保留当前筛选结果的勾选，包含尚未显示的记录">全选筛选结果</button><button id="invertPhones" class="ghost" type="button" title="切换当前筛选结果的勾选状态，包含尚未显示的记录">反选</button></div>
+        <div class="library-tag-tools">
+          <fieldset class="phone-tag-filters" aria-describedby="phoneTagHint">
+            <legend>按标签筛选</legend>
+            <div class="phone-tag-options">
+              <label><input type="checkbox" name="phoneTagFilter" value="微信已发送">已发送</label>
+              <label><input type="checkbox" name="phoneTagFilter" value="微信已添加">已添加</label>
+              <label><input type="checkbox" name="phoneTagFilter" value="无账号">无账号</label>
+              <label><input type="checkbox" name="phoneTagFilter" value="untagged">无标签</label>
+              <button id="resetPhoneTags" class="ghost small" type="button">全部标签</button>
+            </div>
+          </fieldset>
+          <p id="phoneTagHint">可多选，匹配任一标签；未选时显示全部。</p>
+          <div class="phone-selection-actions"><button id="selectUntaggedPhones" class="purple-soft small" type="button" title="按当前关键词筛选无标签记录，并替换当前批次的勾选">全选无标签</button><button id="clearPhoneSelection" class="ghost small" type="button">清空勾选</button></div>
+          <p id="phoneSelectionSummary" class="phone-selection-summary" role="status" aria-live="polite" aria-atomic="true">筛选 0 条 · 已选 0 条</p>
+        </div>
+        <div class="remark-box"><b>备注规则</b><label><input id="prefixProvince" type="checkbox">省</label><label><input id="prefixCity" type="checkbox">市</label><input id="remarkExtra" placeholder="附加备注（默认仅商家名称）"><span id="remarkPreview"></span></div>
+        <div id="phoneList" class="phone-list empty">完成一次搜索后，这里会出现可勾选的号码。</div>
+        <div class="gallery-head"><b>微信截图墙</b><span>每行 10 张 · 点击放大 · 昵称可修正</span></div><div id="gallery" class="gallery"></div>
+      </div>
+      <div class="library-footer"><span id="cacheState">● 已自动保存</span><button id="openExport" class="ghost">打开导出目录</button><button id="exportLibrary" class="ghost">导出当前筛选库</button><button id="syncExcel" class="ghost">同步 Excel</button><button id="excelSyncState" class="ghost">Excel 未关联</button><button id="resourceEnter" class="purple-soft" title="也可以在页面空白处连续按 7 次 Enter">资源地图</button></div>
+    </section>
+    <section class="standalone-map panel">
+      <div class="panel-head"><div><b>区域地图</b><span id="mapLevel">中国 · 全国</span></div><div class="map-badge">省 / 市 / 街道</div></div>
+      <div class="map-wrap"><div id="map"><div id="workbenchMapCanvas"></div><div id="workbenchMapStatus" class="workbench-map-status">正在载入高德地图…</div></div><div class="map-tools"><button id="mapHome" title="全国">⌂</button><button id="mapZoomIn">＋</button><button id="mapZoomOut">－</button></div><div id="mapLegend" class="legend"><i></i> 搜索城市 <i class="dot"></i> 商户位置</div></div>
+      <div class="map-foot"><span><i></i>已选行政区显示紫色重点</span><small>商户位置将同步亮起</small></div>
+    </section>
+    <section class="automation-panel panel">
+      <div class="panel-head"><div><b>微信操作台</b><span id="dockStatus">尚未嵌入程序</span></div><div class="dock-actions"><button id="expandDock" class="ghost small">放大操作区</button><button id="classificationButton" class="purple-soft small">识别分类</button><button id="dockAddFriend" class="purple-soft small">嵌入添加好友窗口</button><button id="chooseWindow" class="primary small">选择程序嵌入</button><button id="undock" class="ghost small">弹出</button></div></div>
+      <div id="macroProgress" class="macro-progress" data-status="idle"><div id="visionPreviewStatus" class="vision-preview-status" hidden><span id="visionTestNotice" class="vision-test-notice" role="status" hidden></span><button id="cancelVisionTest" class="danger small" type="button" hidden>取消识别测试</button></div><div class="macro-progress-title"><span id="macroProgressLabel">本套执行进度 · 等待开始</span><strong id="macroProgressPercent">0%</strong></div><div id="macroProgressTrack" class="macro-progress-track" role="progressbar" aria-label="当前一套步骤执行进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="macroProgressFill" class="macro-progress-fill"></div></div><div id="macroProgressDetail" class="macro-progress-detail" aria-live="polite">执行时从左向右显示已完成的步骤</div></div>
+      <div id="dockSlot" class="dock-slot"><div class="dock-empty"><span>▣</span><b>嵌入微信或其他程序</b><small>点击“选择程序嵌入”，弹窗将自动跟随并替换当前画面</small></div></div>
+      <div class="constant-tools"><button id="insertPhone" class="variable phone" disabled>电话</button><button id="insertRemark" class="variable remark">备注</button><button id="insertDelete" class="variable delete" disabled>全部删除</button><span id="currentTask">未选择号码</span></div>
+      <div id="recordingCompact" class="recording-compact" hidden><span id="recordingCompactLabel">正在录制</span><button id="recordingCompactStop" class="primary small" type="button">■ 完成录制</button></div>
+      <details class="automation-tools" open><summary>录制与步骤 · 点击收起可增加画面高度</summary><div class="record-groups"><select id="recordGroupSelect"></select><button id="useRecordGroup" class="ghost small">使用</button><button id="saveRecordGroup" class="ghost small">保存为组</button><button id="deleteRecordGroup" class="danger small">删除组</button></div>
+      <div class="record-toolbar"><button id="recordBtn" class="primary">● 开始录制</button><button id="skipRecordBtn" class="ghost" type="button">● 录制跳过动作 <span id="skipRecordCount">0步</span></button><button id="recordInput" class="ghost" disabled>＋ 添加输入录制</button><button id="clearRecording" class="ghost record-clear" type="button" title="清除全部录制步骤">清除录制数据</button><label class="manual-last"><input id="manualLast" type="checkbox" checked>最后一步手动确认</label></div>
+      <div class="vision-toolbar"><span>宏步骤</span><select id="visionInsertPosition" aria-label="智能识别步骤插入位置"><option value="0">第 1 步之前</option></select><button id="insertVision" class="purple-soft" type="button">＋ 智能识别操作 / IF</button></div>
+      <div id="steps" class="steps"><div class="empty-step">录制后，每个点击与输入步骤会显示在这里。</div></div>
+      </details>
+      <div class="runbar"><button id="runSelected" class="primary">执行勾选号码</button><label class="run-option"><input id="pauseOnError" type="checkbox" checked>遇到问题暂停</label><button id="runSettingsButton" class="ghost" type="button">重试 / 暂停设置</button><button id="confirmOne" class="purple-soft" disabled>确认本条并继续</button><button id="skipOne" class="ghost" disabled>跳过</button><label>自动次数<input id="autoCount" type="number" min="1" value="1"></label><button id="cancelRun" class="danger">全部取消</button><span id="remaining">剩余 0 个</span></div>
+      <div id="runSettingsDialog" class="modal" role="dialog" aria-modal="true" aria-labelledby="runSettingsTitle" hidden><div class="modal-card run-settings-modal"><div class="modal-head"><b id="runSettingsTitle">重试 / 暂停设置</b><button data-close type="button" aria-label="关闭重试和暂停设置">×</button></div><div class="run-settings-fields"><label>遇到问题自动重试次数<input id="retryCount" type="number" min="0" max="20" step="1" value="0"></label><p class="run-settings-hint">重试同一个失败步骤，0 表示不自动重试。重试耗尽后，勾选“遇到问题暂停”会等待处理；未勾选则结束本次执行。</p><label class="run-settings-toggle"><input id="missPauseEnabled" type="checkbox">连续未识别到时自动暂停</label><label>监控的智能识别步骤<select id="missPauseStepId"><option value="">请选择智能识别步骤</option></select></label><label>连续未识别到多少次后暂停<input id="missPauseCount" type="number" min="1" max="100" step="1" value="3"></label><p id="missPauseHint" class="run-settings-hint">按每次条件识别检查计数，可跨号码和轮次累计；识别到一次即清零。达到次数后暂停，等待重试、跳过或取消。</p></div><div class="run-settings-footer"><span>设置会自动保存，执行期间不可修改</span><button class="purple-soft" data-close type="button">完成</button></div></div></div>
+      <div id="windowDialog" class="modal" hidden><div class="modal-card"><div class="modal-head"><b>选择要嵌入的程序</b><button data-close>×</button></div><div id="windowList" class="window-list"></div></div></div>
+      <div id="inputDialog" class="modal" hidden><div class="modal-card compact"><div class="modal-head"><b>添加输入步骤</b><button data-close>×</button></div><button data-input="phone" class="choice">插入当前电话</button><button data-input="remark" class="choice">插入当前备注</button><button data-input="delete" class="choice">全部删除（20 次 Delete）</button><button data-input="text" class="choice">输入固定文字</button></div></div>
+      <div id="remarkDialog" class="modal" hidden><div class="modal-card remark-modal"><div class="modal-head"><b>备注规则</b><button data-close>×</button></div><div id="remarkParts" class="remark-parts"></div><div class="remark-actions"><button data-add-part="province" class="ghost small">省</button><button data-add-part="city" class="ghost small">市</button><button data-add-part="district" class="ghost small">区县</button><button data-add-part="merchant" class="ghost small">商家名称</button><button data-add-part="phone" class="ghost small">电话</button><button data-add-part="custom" class="ghost small">自定义字符</button></div><div class="remark-preview-line" id="remarkRulePreview"></div></div></div>
+      <div id="lightbox" class="modal lightbox" hidden><div><button data-close>×</button><img alt="微信截图"></div></div>
+    </section>
+  </main>
+  <div id="visionDialog" class="modal vision-dialog" role="dialog" aria-modal="true" aria-labelledby="visionTitle" hidden>
+    <div class="modal-card vision-modal">
+      <div class="modal-head"><b id="visionTitle">插入智能识别操作</b><button id="visionClose" type="button" aria-label="关闭智能识别编辑器">×</button></div>
+      <p class="vision-subtitle">先判断当前微信画面的图片和文字，再查找要操作的目标。第二张图是按钮或局部特征；目标在画面中的位置改变，鼠标也会跟随。</p>
+      <form id="visionForm">
+        <div class="vision-grid">
+          <section class="vision-section"><h3>1. 识别图片</h3><p>上传需要查找的按钮、提示或局部画面，尽量裁去无关背景。</p><div class="vision-asset-actions"><button id="visionTemplateUpload" type="button" class="purple-soft">上传识别图片</button><button id="visionTemplateRefresh" type="button" class="ghost">重新预览</button></div><div class="vision-preview"><span id="visionTemplateEmpty" class="vision-empty">上传需要识别的局部图片</span><img id="visionTemplateImage" class="vision-template-image" alt="识别图片预览" hidden></div><div id="visionTemplateName" class="vision-asset-name">尚未选择图片</div></section>
+          <section class="vision-section"><h3>2. 操作目标与鼠标落点</h3><p id="visionTargetHint">上传要操作的按钮或局部图片，再在图片内点选鼠标落点。</p><div class="vision-asset-actions"><button id="visionTargetUpload" type="button" class="purple-soft">上传操作目标图片</button><button id="visionTargetCapture" type="button" class="ghost">从当前画面截取目标</button><button id="visionTargetCrop" type="button" class="ghost" hidden>框选裁剪</button><button id="visionTargetRefresh" type="button" class="ghost">重新预览</button></div><div class="vision-preview"><span id="visionTargetEmpty" class="vision-empty">上传局部目标图片，再单击选择鼠标落点</span><div class="vision-target-frame"><img id="visionTargetImage" class="vision-target-image" alt="点击此图片标记鼠标位置；框选模式下按住鼠标拖动裁剪；也可按回车后使用方向键微调落点" tabindex="0" draggable="false" hidden><span id="visionPoint" class="vision-point" hidden></span><span id="visionCropBox" class="vision-crop-box" hidden></span></div></div><div id="visionCropTools" class="vision-crop-tools" hidden><span id="visionCropStatus" role="status"></span><div><button id="visionCropApply" type="button" class="purple-soft" disabled>裁剪为目标图片</button><button id="visionCropCancel" type="button" class="ghost">取消框选</button></div></div><div id="visionTargetName" class="vision-asset-name">尚未选择图片</div><div id="visionPointText" class="vision-point-text"></div></section>
+        </div>
+        <div class="vision-form-fields">
+          <label class="vision-field-wide">步骤名称<input name="label" maxlength="120" placeholder="例如：判断已添加好友"></label>
+          <label>识别方式<select name="matchMode"><option value="image">仅图片</option><option value="image_text">图片 + 文字</option><option value="text">仅文字</option></select></label>
+          <label>鼠标定位方式<select name="targetMode"><option value="image">实时查找操作目标（推荐）</option><option value="region">按完整区域比例定位</option><option value="anchor">跟随识别图位置</option></select></label>
+          <label class="vision-field-wide">要识别的文字<input name="expectedText" maxlength="500" placeholder="例如：已经是你的好友"></label>
+          <label>图片相似度（0.5–1）<input name="threshold" data-title="图片相似度" type="number" min="0.5" max="1" step="0.01" value="0.85" required></label>
+          <label>操作后等待（毫秒）<input name="delayMs" data-title="操作后等待" type="number" min="0" max="60000" step="1" value="350" required></label>
+          <p id="visionTextHint" class="vision-hint"></p>
+          <label>最多识别次数<input name="maxAttempts" data-title="最多识别次数" type="number" min="1" max="50" value="3" required></label>
+          <label>连续命中几次后确认<input name="confirmations" data-title="确认命中次数" type="number" min="1" max="50" value="1" required></label>
+          <label>每次间隔（毫秒）<input name="intervalMs" data-title="识别间隔" type="number" min="100" max="10000" step="100" value="600" required></label>
+          <p class="vision-hint">在最多识别次数内，连续命中达到确认次数才执行“识别到”分支；否则执行“未识别到”分支。滚动格数正数向上、负数向下。</p>
+        </div>
+        <div class="vision-grid">
+          <section class="vision-section vision-branch found"><h3>IF · 识别到后</h3><div class="vision-branch-fields"><label>执行动作<select name="foundAction"></select></label><label id="foundScroll" hidden>滚动格数<input name="foundScrollClicks" data-title="滚动格数" type="number" min="-100" max="100" value="-3"></label><label id="foundGoto" hidden>跳转目标<select name="foundGotoStepId"></select></label></div></section>
+          <section class="vision-section vision-branch miss"><h3>ELSE · 未识别到后</h3><div class="vision-branch-fields"><label>执行动作<select name="missAction"></select></label><label id="missScroll" hidden>滚动格数<input name="missScrollClicks" data-title="滚动格数" type="number" min="-100" max="100" value="-3"></label><label id="missGoto" hidden>跳转目标<select name="missGotoStepId"></select></label></div></section>
+        </div>
+        <div id="visionResult" class="vision-result" role="status" aria-live="polite" hidden></div>
+        <div class="vision-footer"><button id="visionTest" type="button" class="purple-soft">仅测试识别</button><button id="visionCancel" type="button" class="ghost">取消</button><button id="visionSave" type="submit" class="primary">插入步骤</button></div>
+      </form>
+    </div>
+  </div>
+
+  <div id="classificationDialog" class="modal" hidden role="dialog" aria-modal="true" aria-label="识别分类"><div class="modal-card classification-modal"><div class="modal-head"><b>识别分类</b><button id="classificationClose">完成</button></div><p class="classification-intro">每条规则可独立启用。指定步骤执行后，只识别画面、不点击；命中后更新当前号码对应商家的标签，并同步关联 Excel。隐藏标签不影响识别或表格同步。</p><div id="classificationRules"></div></div></div>
+  <div id="rowStatusDialog" class="modal" hidden role="dialog" aria-modal="true" aria-label="编辑商家标签"><div class="modal-card compact"><div class="modal-head"><b id="rowStatusName">商家标签</b><button id="rowStatusClose">完成</button></div><div id="rowStatusFields" class="status-fields"></div></div></div>
+  <section id="resourcePage" class="resource-page" hidden>
+    <div id="resourceCanvas" class="resource-map"></div><canvas id="routePulse" class="route-pulse"></canvas><div id="resourceMapBlank" class="resource-map-blank">连接高德真实地图 · 请先填写地图配置</div>
+    <aside class="resource-card resource-controls">
+      <div class="resource-exit-row"><h2>资源探索</h2><button id="resourceExit">返回工作台</button></div>
+      <label>我的位置<input id="resourceAddress" placeholder="完整地址，或经度,纬度"></label><div class="resource-row"><button id="resourceLocate" class="primary">设置位置</button><button id="resourcePick">地图选点</button><button id="resourceSettings">地图配置</button></div>
+      <div id="resourceOriginName" class="resource-small">尚未设置位置</div>
+      <div id="resourceConfig" class="resource-config" hidden><label>Web 服务 Key<input id="mapRestKey" type="password" autocomplete="off"></label><label>JavaScript API Key<input id="mapJsKey" type="password" autocomplete="off"></label><label>安全密钥 securityJsCode<input id="mapSecurityCode" type="password" autocomplete="off"></label><p class="resource-small">三个配置来自高德开放平台。Web 服务用于搜索和路线，JavaScript API 用于真实底图。地图沿用当前帐号的接口权限及额度。</p><button id="resourceConfigSave" class="primary">保存并连接</button></div>
+      <label>搜索关键词<input id="resourceKeyword" placeholder="例如：学校、台球厅"></label><div id="resourceSelectedOrigin" class="resource-selected" hidden></div><button id="resourceClearSelection" class="resource-small">取消选中起点</button>
+      <label>直线搜索半径（公里）<div class="resource-row"><input id="resourceRadius" type="number" min="0.1" step="0.1" value="5"><button id="resourceAllProvince">全省</button></div></label><div id="resourceRadiusHint" class="resource-small">悬停起点，长按紫色圆环旋转调节距离</div>
+      <label>道路路线<select id="resourceMode"><option value="driving">驾车 · 返回方案中距离最短</option><option value="walking">步行路线</option></select></label><label class="resource-check"><input id="resourceAnimate" type="checkbox" checked>紫色脉冲沿路线前进</label>
+      <div class="resource-row"><button id="resourceSearch" class="primary">搜索并绘制路线</button><button id="resourceStop" hidden>停止搜索</button><button id="resourceImage">保存图片</button></div><div id="resourceStatus" class="resource-status" role="status">等待开始</div><div id="resourceResults" class="resource-results"></div>
+      <div class="resource-row"><button id="resourceManualOpen">＋ 添加目的地</button></div>
+      <section id="resourceManual" class="resource-manual" hidden><button id="resourceManualClose" class="close" aria-label="关闭添加目的地">×</button><b>添加到当前层路线</b><p id="resourceManualHint" class="resource-small"></p><label>地点名称 / 地址<input id="resourceManualName" placeholder="不受当前关键词限制"></label><div class="resource-row"><button id="resourceManualSearch">查找地点</button><button id="resourceManualPick">地图选点添加</button></div><div id="resourceManualResults" class="resource-results"></div></section>
+      <details id="resourceLibraryPanel"><summary>资源搜索库</summary><button id="resourceLibraryClose" class="close" aria-label="收起资源搜索库">×</button><input id="resourceSaveName" placeholder="本次搜索名称（可选）"><div class="resource-row"><button id="resourceSave">保存本次搜索</button><button id="resourceRefreshLibrary">刷新列表</button></div><div class="resource-row"><select id="resourceLibrary"></select><button id="resourceLoad">加载</button></div></details>
+    </aside>
+    <aside id="resourceDetails" class="resource-card resource-details" hidden><button id="resourceDetailsClose" class="close" aria-label="关闭地点详情">×</button><h3 id="resourcePlaceName"></h3><dl class="resource-facts"><dt>具体地址</dt><dd id="resourcePlaceAddress"></dd><dt>经纬度</dt><dd id="resourcePlaceCoordinates"></dd><dt>地点分类</dt><dd id="resourcePlaceType"></dd></dl><div class="resource-row"><button id="resourceExploreFrom" class="primary">从这里继续探索</button><button id="resourceFocusPlace">地图定位</button></div><div class="resource-photo-heading">高德地点图片</div><p id="resourcePhotoStatus" class="resource-small"></p><div id="resourcePhotos" class="resource-photos"></div><details class="resource-raw"><summary>完整地点属性</summary><pre id="resourceAttributes"></pre></details></aside>
+    <section id="resourceJourney" class="resource-depth"><nav class="resource-depth-toolbar"><button id="resourceBack">← 后退</button><div id="resourceDepth" class="resource-depth-path"></div><button id="resourceForward">前进 →</button><button id="resourceTrailToggle" aria-expanded="true">收起路径</button><button id="resourceJourneyClose" aria-label="关闭搜索深度面板">×</button></nav><div id="resourceTrail" class="resource-trail"></div></section><button id="resourceJourneyShow" class="resource-journey-show" hidden>显示搜索深度</button>
+    <div id="resourcePhotoViewer" class="resource-photo-viewer" hidden role="dialog" aria-modal="true" aria-label="地点图片"><button id="resourcePhotoClose" aria-label="关闭图片">×</button><img id="resourcePhotoLarge" alt="高德地点图片"><div id="resourcePhotoCaption"></div></div>
+  </section>
+  <div id="toast"></div>
+  <script src="smart-macro-ui.js"></script>
+  <script src="workbench-enhancements.js"></script>
+  <script src="amap-loader.js"></script>
+  <script src="workbench-map.js"></script>
+  <script src="resource-map.js"></script>
+  <script src="renderer.js"></script>
+</body>
+</html>

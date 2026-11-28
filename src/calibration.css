@@ -1,0 +1,95 @@
+:root {
+  font-family: "Microsoft YaHei UI", "Microsoft YaHei", "Segoe UI", sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  cursor: none;
+  user-select: none;
+  background: rgba(41, 34, 55, 0.08);
+}
+
+body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  border: 2px solid rgba(151, 132, 181, 0.58);
+  pointer-events: none;
+}
+
+.recording-label {
+  position: fixed;
+  top: 12px;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  padding: 0 11px;
+  border: 1px solid rgba(186, 169, 210, 0.42);
+  border-radius: 6px;
+  color: #f0ebf7;
+  background: rgba(30, 26, 38, 0.82);
+  transform: translateX(-50%);
+  font-size: 12px;
+  pointer-events: none;
+}
+
+.recording-label span {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #aa91c6;
+}
+
+.cursor-ring,
+.marker {
+  position: fixed;
+  width: 30px;
+  height: 30px;
+  margin: -15px 0 0 -15px;
+  border: 2px solid rgba(186, 169, 210, 0.92);
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+.cursor-ring {
+  z-index: 20;
+  background: rgba(128, 105, 155, 0.2);
+  box-shadow: 0 0 0 5px rgba(128, 105, 155, 0.09);
+}
+
+.marker {
+  z-index: 10;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  background: rgba(92, 76, 112, 0.78);
+  box-shadow: 0 3px 12px rgba(17, 12, 25, 0.38);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+body.waiting .cursor-ring {
+  opacity: 0.45;
+}
+
+body.paused {
+  cursor: auto;
+  background: transparent;
+}
+
+body.paused::after,
+body.paused .recording-label,
+body.paused .cursor-ring,
+body.paused .marker {
+  opacity: 0;
+}

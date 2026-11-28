@@ -1,0 +1,48 @@
+# Local settings, collected records, recordings, assets and backups
+/data/
+/导出/
+/截图/
+/数据恢复备份/
+/智能识别数据源/
+.env
+.env.*
+!.env.example
+*.xlsx
+*.xls
+*.xlsm
+*.csv
+*.tsv
+*.log
+
+# Installed runtimes, dependencies and generated packages
+/node_modules/
+/runtime/
+/dist/
+/build/
+/coverage/
+*.exe
+*.dll
+*.pdb
+*.zip
+*.7z
+*.rar
+__pycache__/
+*.pyc
+
+# Keep reviewed test and native host source, not scratch runs or backups
+/work/*
+!/work/test*.cjs
+!/work/test*.py
+!/work/window-host/
+/work/window-host/*
+!/work/window-host/GlxtWindowHost.csproj
+!/work/window-host/Program.cs
+!/work/window-host/Test-HostProtocol.ps1
+!/work/window-host/Review-Controller-Races.js
+!/work/window-host/Review-Service-Races.js
+
+# Editor and operating system files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
