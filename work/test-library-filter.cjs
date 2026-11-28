@@ -86,18 +86,23 @@ function fixture(rows, { query = '', tags = [], batchId = 'main' } = {}) {
   };
 }
 
-test('tag filters match any selected status and include rows carrying several statuses once', () => {
-  const app = fixture([
-    row('sent', { 微信已发送: '已发送' }),
-    row('added', { 微信已添加: '已添加' }),
-    row('both', { 微信已添加: '已添加', 微信已发送: '已发送' }),
-    row('missing-account', { 无账号: '无账号' }),
-    row('untagged')
-  ], { tags: ['微信已发送', '微信已添加'] });
-  assert.deepEqual(app.names(), ['sent', 'added', 'both']);
-  app.setTags(['无账号']);
-  assert.deepEqual(app.names(), ['missing-account']);
-});
+const storedTagCombinations = Array.from({ length: 8 }, (_, mask) => row(
+  `combination-${mask}`,
+  Object.fromEntries(fields.map((field, bit) => [field, mask & (1 << bit) ? field : '']))
+));
+
+for (let mask = 0; mask < 8; mask++) {
+  const tags = mask ? fields.filter((field, bit) => mask & (1 << bit)) : ['untagged'];
+  test(`tag selection exactly matches stored combination ${mask}: ${tags.join(' + ')}`, () => {
+    const app = fixture(storedTagCombinations);
+    app.evaluate("checkedPhoneKeys.add('other:keep:0');");
+    for (const tag of tags) app.toggleTag(tag, true);
+    assert.deepEqual(app.names(), [`combination-${mask}`]);
+    assert.deepEqual(app.selectedNames(), [`combination-${mask}`]);
+    assert.equal(app.evaluate("checkedPhoneKeys.has('other:keep:0')"), true);
+    assert.match(app.element('#phoneSelectionSummary').textContent, /筛选 1 条 · 已选 1 条/);
+  });
+}
 
 test('untagged uses stored fields even when the tag badges are hidden', () => {
   const app = fixture([
@@ -112,12 +117,24 @@ test('untagged uses stored fields even when the tag badges are hidden', () => {
   assert.deepEqual(app.names(), ['empty', 'unset', 'false-values']);
 });
 
-test('untagged and a named status can be combined using the same any-match rule', () => {
+test('untagged and named tag checkboxes are mutually exclusive in both directions', () => {
   const app = fixture([
     row('empty'), row('sent', { 微信已发送: '已发送' }),
-    row('added', { 微信已添加: '已添加' })
-  ], { tags: ['untagged', '微信已发送'] });
-  assert.deepEqual(app.names(), ['empty', 'sent']);
+    row('added', { 微信已添加: '已添加' }),
+    row('both', { 微信已添加: '已添加', 微信已发送: '已发送' })
+  ]);
+  const checkedTags = () => app.tagInputs.filter(input => input.checked).map(input => input.value);
+  app.toggleTag('微信已发送', true);
+  app.toggleTag('微信已添加', true);
+  assert.deepEqual(app.selectedNames(), ['both']);
+  app.toggleTag('untagged', true);
+  assert.deepEqual(checkedTags(), ['untagged']);
+  assert.deepEqual(app.names(), ['empty']);
+  assert.deepEqual(app.selectedNames(), ['empty']);
+  app.toggleTag('微信已发送', true);
+  assert.deepEqual(checkedTags(), ['微信已发送']);
+  assert.deepEqual(app.names(), ['sent']);
+  assert.deepEqual(app.selectedNames(), ['sent']);
 });
 
 test('clearing tag filters restores all usable phone rows while invalid phone rows stay excluded', () => {
@@ -231,10 +248,11 @@ test('selection summary counts matching, selected, and selected-outside-filter r
   assert.match(summaries, /筛选外[^\d]*2/);
 });
 
-test('tag checkboxes immediately select the matching union and reset clears the current batch', () => {
+test('tag checkboxes immediately select the exact combination and reset clears the current batch', () => {
   const app = fixture([
     row('sent', { 微信已发送: '已发送' }),
-    row('added', { 微信已添加: '已添加' }), row('empty')
+    row('added', { 微信已添加: '已添加' }), row('empty'),
+    row('both', { 微信已添加: '已添加', 微信已发送: '已发送' })
   ]);
   app.selectIndexes([2]);
   app.evaluate("checkedPhoneKeys.add('other:keep:0');");
@@ -242,14 +260,14 @@ test('tag checkboxes immediately select the matching union and reset clears the 
   assert.deepEqual(app.names(), ['sent']);
   assert.deepEqual(app.selectedNames(), ['sent']);
   app.toggleTag('微信已添加', true);
-  assert.deepEqual(app.names(), ['sent', 'added']);
-  assert.deepEqual(app.selectedNames(), ['sent', 'added']);
+  assert.deepEqual(app.names(), ['both']);
+  assert.deepEqual(app.selectedNames(), ['both']);
   app.toggleTag('微信已发送', false);
   assert.deepEqual(app.names(), ['added']);
   assert.deepEqual(app.selectedNames(), ['added']);
   app.domChecks.push({ checked: true, value: app.evaluate('rowKey(fixtureRows[1], 1)') });
   app.element('#resetPhoneTags').onclick();
-  assert.deepEqual(app.names(), ['sent', 'added', 'empty']);
+  assert.deepEqual(app.names(), ['sent', 'added', 'empty', 'both']);
   assert.deepEqual(app.selectedNames(), []);
   assert.equal(app.evaluate("checkedPhoneKeys.has('other:keep:0')"), true);
   assert.equal(app.tagInputs.some(input => input.checked), false);
@@ -271,18 +289,20 @@ test('unchecking the last tag clears selection while showing all valid rows', ()
   assert.equal(app.evaluate("checkedPhoneKeys.has('other:keep:0')"), true);
 });
 
-test('tag auto-selection respects keywords and valid phones and deduplicates overlapping tags', () => {
+test('exact tag auto-selection respects keywords and valid phones without admitting extra tags', () => {
   const app = fixture([
     row('Shanghai added', { 微信已添加: '已添加' }, '上海'),
     row('Shanghai both', { 微信已添加: '已添加', 微信已发送: '已发送' }, '上海'),
-    row('Beijing added', { 微信已添加: '已添加' }, '北京'),
-    row('Shanghai invalid', { 微信已添加: '已添加', 平台展示电话: '待补充' }, '上海'),
+    row('Shanghai both second', { 微信已添加: '已添加', 微信已发送: '已发送' }, '上海'),
+    row('Beijing both', { 微信已添加: '已添加', 微信已发送: '已发送' }, '北京'),
+    row('Shanghai invalid', { 微信已添加: '已添加', 微信已发送: '已发送', 平台展示电话: '待补充' }, '上海'),
+    row('Shanghai extra tag', { 微信已添加: '已添加', 微信已发送: '已发送', 无账号: '无账号' }, '上海'),
     row('Shanghai empty', {}, '上海')
   ], { query: '上海' });
-  app.selectIndexes([2, 4]);
+  app.selectIndexes([3, 6]);
   app.toggleTag('微信已添加', true);
   app.toggleTag('微信已发送', true);
-  assert.deepEqual(app.selectedNames(), ['Shanghai added', 'Shanghai both']);
+  assert.deepEqual(app.selectedNames(), ['Shanghai both', 'Shanghai both second']);
   assert.equal(app.selectedCount(), 2);
   assert.equal(app.element('#phoneFilter').value, '上海');
   assert.match(app.element('#phoneSelectionSummary').textContent, /筛选 2 条 · 已选 2 条/);
@@ -291,6 +311,7 @@ test('tag auto-selection respects keywords and valid phones and deduplicates ove
 test('tag checkbox selects every matching row beyond the visible 1000-row limit', () => {
   const rows = Array.from({ length: 1307 }, (_, i) => row(`added-${i}`, { 微信已添加: '已添加' }));
   rows.push(row('excluded', { 微信已发送: '已发送' }));
+  rows.push(row('excluded-both', { 微信已添加: '已添加', 微信已发送: '已发送' }));
   const app = fixture(rows);
   app.toggleTag('微信已添加', true);
   assert.equal(app.selectedCount(), 1307);
