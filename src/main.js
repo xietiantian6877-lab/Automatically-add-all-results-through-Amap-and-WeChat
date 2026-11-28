@@ -9,6 +9,7 @@ const { validateSequence, runSequence, cancellableDelay } = require('./macro-run
 const { createVisionController } = require('./vision-controller');
 const { NativeHostClient } = require('./native-host-client');
 const { validateClassification, classifyAfterStep } = require('./classification');
+const { validateHeartbeat, heartbeatVisionSteps, createHeartbeat } = require('./recognition-heartbeat');
 const { registerResourceService } = require('./resource-service');
 const { registerLibrarySync, identifyRows } = require('./library-sync');
 const { registerPositionEditor } = require('./position-editor');
@@ -247,6 +248,16 @@ function ensureHost() {
       if (['docked', 'replaced', 'undocked'].includes(p.event)) {
         dockState = { docked: !!p.docked, title: p.title || '', processId: p.processId || 0 };
         mainWindow?.webContents.send('dock:state', p);
+        // A delayed replay must keep its original target. Normal step actions
+        // may intentionally open another embedded window, so guard the wait.
+        if (taskRunning && latestTaskProgress.status === 'heartbeat-waiting' && ['replaced', 'undocked'].includes(p.event)) {
+          taskHostFailure = Object.assign(new Error('心跳等待期间嵌入窗口已更换或关闭，请检查窗口后重新执行'), { code: 'WINDOW_REPLACED' });
+          taskCancelled = true;
+          vision.cancel();
+          hostClient?.cancelClicks();
+          emitTask({ status: 'error', error: taskHostFailure.message, message: taskHostFailure.message, waitUntil: null, waitMs: null });
+          if (manualContinue) { manualContinue('cancel'); manualContinue = null; }
+        }
       }
       if (p.event === 'alt-state') {
         recordingPaused = !!p.pressed;
@@ -445,7 +456,7 @@ function validateRunSettings(input = {}, steps) {
   const retryCount = Number(input.retryCount ?? 0), missPauseCount = Number(input.missPauseCount ?? 3);
   if (!Number.isInteger(retryCount) || retryCount < 0 || retryCount > 20) throw new Error('自动重试次数必须为 0–20 的整数');
   if (!Number.isInteger(missPauseCount) || missPauseCount < 1 || missPauseCount > 100) throw new Error('连续未识别次数必须为 1–100 的整数');
-  const settings = { pauseOnError: input.pauseOnError !== false, retryCount, missPauseEnabled: !!input.missPauseEnabled, missPauseStepId: String(input.missPauseStepId || ''), missPauseCount };
+  const settings = { pauseOnError: input.pauseOnError !== false, retryCount, missPauseEnabled: !!input.missPauseEnabled, missPauseStepId: String(input.missPauseStepId || ''), missPauseCount, heartbeat: validateHeartbeat(input.heartbeat, steps) };
   if (settings.missPauseEnabled && !steps.some(step => step.type === 'vision' && step.id === settings.missPauseStepId)) throw new Error('请选择连续未识别时需要暂停的智能识别步骤；原步骤可能已被删除或切换');
   return settings;
 }
@@ -532,17 +543,41 @@ ipcMain.handle('tasks:run', async (_, p = {}) => {
     if (mainWindow.isMinimized()) mainWindow.restore();
     mainWindow.focus();
     if (taskCancelled) return { cancelled: true, remaining };
-    await vision.prepare([...steps, ...skipSteps, ...classificationRules]);
+    await vision.prepare([...steps, ...skipSteps, ...classificationRules, ...heartbeatVisionSteps(runSettings.heartbeat)]);
     if (taskHostFailure) throw taskHostFailure;
     if (taskCancelled) return { cancelled: true, remaining };
     for (let i = 0; i < p.rows.length && !taskCancelled; i++) {
       const row = p.rows[i], remark = remarkFor(row, p.remark);
       let sent = false, skipped = false;
+      const heartbeat = createHeartbeat(runSettings.heartbeat, {
+        recognize: step => vision.recognize(step),
+        isCancelled: () => taskCancelled || !!taskHostFailure,
+        delay: cancellableDelay,
+        onProgress: progress => emitTask(progress)
+      });
       for (let n = 0; n < autoCount && !taskCancelled; n++) {
-        emitTask({ status: 'running', index: i, row, remark, remaining, completedRows, iteration: n + 1, totalIterations: autoCount, percent: 0, completedSteps: 0, totalSteps: steps.length, stepIndex: 0, branch: null, action: null, attempt: null, hits: null, error: null, message: '' });
+        emitTask({ status: 'running', index: i, row, remark, remaining, completedRows, iteration: n + 1, totalIterations: autoCount, percent: 0, completedSteps: 0, totalSteps: steps.length, stepIndex: 0, branch: null, action: null, attempt: null, hits: null, error: null, heartbeatWaitUntil: null, waitUntil: null, waitMs: null, message: '' });
         const retryCounts = new Map();
-        let requestedSkip = false;
+        const pendingClassifications = [];
+        let requestedSkip = false, heartbeatChecked = false;
         const resumed = () => emitTask({ status: 'running', error: null, message: '', pauseReason: null, retryAttempt: null });
+        const checkHeartbeat = async () => {
+          while (!taskCancelled) {
+            try {
+              const decision = await heartbeat.check();
+              heartbeatChecked = true;
+              return decision;
+            } catch (error) {
+              if (taskHostFailure) throw taskHostFailure;
+              if (taskCancelled) return 'cancelled';
+              const action = await waitForTaskDecision({ status: 'paused', pauseReason: 'heartbeat', error: error.message, waitUntil: null, waitMs: null, message: '心跳识别失败，已暂停。重试只重新识别，不重复刚才的操作；也可跳过当前账号。' });
+              if (taskCancelled || action === 'cancel') return 'cancelled';
+              resumed();
+              if (action === 'skip') { requestedSkip = true; return 'skip'; }
+            }
+          }
+          return 'cancelled';
+        };
         const callbacks = {
           isCancelled: () => taskCancelled,
           recognize: step => vision.recognize(step),
@@ -551,10 +586,14 @@ ipcMain.handle('tasks:run', async (_, p = {}) => {
           onProgress: progress => emitTask({ ...progress, status: progress.status === 'sequence-complete' ? 'step' : progress.status }),
           onStepComplete: step => retryCounts.delete(step.id),
           afterStep: async step => {
+            if (runSettings.heartbeat.enabled && step.id === runSettings.heartbeat.afterStepId) {
+              const decision = await checkHeartbeat();
+              if (decision !== 'continue') return decision;
+            }
             let done=false;
             while(!done&&!taskCancelled){
               try {await classifyAfterStep(classificationRules,step,{isCancelled:()=>taskCancelled,recognize:s=>vision.recognize(s),onProgress:progress=>emitTask({...progress,status:'classifying',message:'正在识别分类：'+progress.classificationField}),
-                onMatch:async(field,value)=>emitTask({status:'classified',classification:{field,value},message:'已识别：'+value})});done=true;}
+                onMatch:async(field,value)=>{if(runSettings.heartbeat.enabled)pendingClassifications.push({field,value});else emitTask({status:'classified',classification:{field,value},message:'已识别：'+value})}});done=true;}
               catch(error){const action=await waitForTaskDecision({status:'paused',pauseReason:'classification',error:error.message,message:'分类识别失败，重试只重新识别，不重复刚才的操作。'});if(taskCancelled||action==='cancel')return 'cancelled';if(action==='skip'){requestedSkip=true;return 'skip';}}
             }
             return taskCancelled?'cancelled':'continue';
@@ -603,7 +642,25 @@ ipcMain.handle('tasks:run', async (_, p = {}) => {
             return 'continue';
           }
         };
-        let result = await runSequence(steps, callbacks);
+        let result;
+        // Heartbeat retries stay on this account and iteration, keeping progress
+        // and the selection intact until recognition clears or the user skips.
+        while (!taskCancelled) {
+          heartbeatChecked = false;
+          pendingClassifications.length = 0;
+          result = await runSequence(steps, callbacks);
+          if (taskHostFailure) throw taskHostFailure;
+          // A conditional jump may bypass the configured checkpoint. Still
+          // inspect the completed account before declaring it done.
+          if (result.outcome === 'complete' && runSettings.heartbeat.enabled && !heartbeatChecked) {
+            const decision = await checkHeartbeat();
+            if (decision !== 'continue') result = { ...result, outcome: decision };
+          }
+          if (result.outcome !== 'retry-row') break;
+          retryCounts.clear();
+          emitTask({ status: 'running', percent: 0, completedSteps: 0, stepIndex: 0, branch: null, action: null, attempt: null, hits: null, error: null, pauseReason: null, waitUntil: null, waitMs: null, message: '等待结束，正在重试当前账号' });
+        }
+        result ||= { outcome: 'cancelled' };
         if (taskHostFailure) throw taskHostFailure;
         if (result.outcome === 'skip' && requestedSkip && skipSteps.length && !taskCancelled) {
           // The same cleanup applies to a manual skip from confirmation or either pause.
@@ -613,7 +670,8 @@ ipcMain.handle('tasks:run', async (_, p = {}) => {
         if (taskHostFailure) throw taskHostFailure;
         if (result.outcome === 'stop') { taskCancelled = true; emitTask({ message: '已按识别分支停止整批执行' }); }
         if (result.outcome === 'skip') { skipped = true; break; }
-        if (result.outcome === 'cancelled') break;
+        if (result.outcome === 'cancelled') { taskCancelled = true; break; }
+        if (result.outcome === 'complete') for (const classification of pendingClassifications) emitTask({ status: 'classified', classification, message: '已识别：' + classification.value });
         sent = result.outcome === 'complete';
       }
       if (taskCancelled) break;

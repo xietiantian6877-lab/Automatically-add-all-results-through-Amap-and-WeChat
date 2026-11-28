@@ -12,7 +12,7 @@ const nativeSource = fs.readFileSync(path.join(root, 'src/native-host-client.js'
 function setup({ backpressure = false } = {}) {
   const handlers = new Map(), children = [], events = [], timers = new Map();
   let timerId = 0;
-  const fakeVision = { close() {}, cancel() {}, isEditing: () => false };
+  const fakeVision = { close() {}, cancelCalls: 0, cancel() { this.cancelCalls++; }, isEditing: () => false };
   const fakeWindow = {
     isDestroyed: () => false, isMinimized: () => false, focus() {}, flashFrame() {},
     getNativeWindowHandle() { const b = Buffer.alloc(8); b.writeBigUInt64LE(123n); return b; },
@@ -52,7 +52,7 @@ function setup({ backpressure = false } = {}) {
       if (name === './macro-runner') return require('../src/macro-runner');
       if (name === './native-host-client') return nativeScope.module.exports;
       if (name === 'node:fs/promises') return { readFile: async () => '{}', mkdir: async () => {} };
-      if (['./classification','./resource-service','./library-sync','./position-editor'].includes(name)) return require(require('node:path').join(root,'src',name)); return require(name);
+      if (['./classification','./resource-service','./library-sync','./position-editor','./recognition-heartbeat'].includes(name)) return require(require('node:path').join(root,'src',name)); return require(name);
     }
   };
   const nativeScope = { module: { exports: {} }, setTimeout: sandbox.setTimeout, clearTimeout: sandbox.clearTimeout };
@@ -72,7 +72,7 @@ function setup({ backpressure = false } = {}) {
     return child;
   };
   const settle = promise => Promise.resolve(promise).then(value => ({ value }), error => ({ error }));
-  return { evaluate, flush, start, settle, children, handlers, events, timers,
+  return { evaluate, flush, start, settle, children, handlers, events, timers, fakeVision,
     tick(delay) { for (const [id, entry] of [...timers]) if (entry.delay === delay && timers.delete(id)) entry.fn(); },
     expire() { for (const [id, { fn }] of [...timers]) { if (timers.delete(id)) fn(); } } };
 }
@@ -256,4 +256,62 @@ test('foreground wait can be cancelled before input resumes',async()=>{
 });
 test('foreground message never permits replay of possibly dispatched input',async()=>{
   for(const dispatched of [true,undefined]){const h=setup(),child=await h.start(),result=h.settle(h.evaluate('hostClick({x:.3,y:.6})'));await h.flush();const command=child.commands.find(c=>c.action==='click');child.emitPacket({event:'click-complete',requestId:command.requestId,ok:false,dispatched,error:'请将微信操作台切换到前台，再执行操作。'});assert.equal((await result).error.code,'HOST_REJECTED');assert.equal(child.commands.filter(c=>c.action==='click').length,1);}
+});
+
+test('window changes during heartbeat waiting abort the account and cancel pending input', async () => {
+  for (const event of ['replaced', 'undocked']) {
+    const h = setup(), child = await h.start();
+    child.emitPacket({ event: 'docked', docked: true, title: 'original account window', processId: 41 });
+    h.evaluate("taskRunning=true;taskCancelled=false;taskHostFailure=null;latestTaskProgress={status:'heartbeat-waiting',remaining:2,completedRows:0,waitMs:300000};manualReplies=[];manualContinue=value=>manualReplies.push(value)");
+    const result = h.settle(h.evaluate('hostClick({x:.3,y:.6})'));
+    await h.flush();
+    const click = child.commands.find(command => command.action === 'click');
+    assert.ok(click, 'a previously queued input is awaiting its native acknowledgement');
+    const generation = h.evaluate('hostClient.clickGeneration');
+    child.emitPacket({ event, docked: event === 'replaced', title: event === 'replaced' ? 'replacement window' : '', processId: event === 'replaced' ? 42 : 0 });
+    await h.flush();
+    assert.equal(h.evaluate('taskCancelled'), true, event);
+    assert.equal(h.evaluate('taskHostFailure.code'), 'WINDOW_REPLACED', event);
+    assert.equal(h.fakeVision.cancelCalls, 1, 'OCR must be cancelled while its account is invalidated');
+    assert.ok(h.evaluate('hostClient.clickGeneration') > generation);
+    assert.ok(child.commands.some(command => command.action === 'cancel-click'));
+    assert.deepEqual(Array.from(h.evaluate('manualReplies')), ['cancel']);
+    assert.equal(h.evaluate('manualContinue'), null);
+    assert.ok((await result).error, 'the old pending input must not report success');
+    child.emitPacket({ event: 'click-complete', requestId: click.requestId, ok: true, dispatched: true });
+    await h.evaluate("executeRegularStep({type:'click',x:.3,y:.6},{},'')");
+    assert.equal(child.commands.filter(command => command.action === 'click').length, 1, 'task cancellation prevents dispatch to the changed window');
+    assert.equal(h.evaluate('hostClient.pending.size'), 0);
+    const failure = h.events.findLast(item => item.channel === 'task:state' && item.payload.status === 'error');
+    assert.ok(failure, 'the user must see a terminal task error');
+    assert.equal(failure.payload.remaining, 2);
+    assert.equal(failure.payload.completedRows, 0);
+  }
+});
+
+test('idle window changes do not cancel the next account task', async () => {
+  for (const event of ['replaced', 'undocked']) {
+    const h = setup(), child = await h.start();
+    h.evaluate("taskRunning=false;taskCancelled=false;taskHostFailure=null;latestTaskProgress={status:'heartbeat-waiting'}");
+    const generation = h.evaluate('hostClient.clickGeneration');
+    child.emitPacket({ event, docked: event === 'replaced', title: 'idle change', processId: 42 });
+    assert.equal(h.evaluate('taskCancelled'), false);
+    assert.equal(h.evaluate('taskHostFailure'), null);
+    assert.equal(h.fakeVision.cancelCalls, 0);
+    assert.equal(h.evaluate('hostClient.clickGeneration'), generation);
+    assert.ok(!h.events.some(item => item.channel === 'task:state' && item.payload.status === 'error'));
+  }
+});
+
+test('ordinary popup replacement during a step preserves the existing automatic docking flow', async () => {
+  const h = setup(), child = await h.start();
+  h.evaluate("taskRunning=true;taskCancelled=false;taskHostFailure=null;latestTaskProgress={status:'step',remaining:1};manualReplies=[];manualContinue=value=>manualReplies.push(value)");
+  const generation = h.evaluate('hostClient.clickGeneration');
+  child.emitPacket({ event: 'replaced', docked: true, title: 'normal add-friend popup', processId: 42 });
+  assert.equal(h.evaluate('taskCancelled'), false);
+  assert.equal(h.evaluate('taskHostFailure'), null);
+  assert.equal(h.fakeVision.cancelCalls, 0);
+  assert.equal(h.evaluate('hostClient.clickGeneration'), generation);
+  assert.deepEqual(Array.from(h.evaluate('manualReplies')), []);
+  assert.equal(h.evaluate('dockState.title'), 'normal add-friend popup');
 });

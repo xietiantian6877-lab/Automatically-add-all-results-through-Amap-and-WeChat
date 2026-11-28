@@ -150,7 +150,7 @@ async function runSequence(steps, options) {
       }
     }
     // Post-step classification never replays a dispatched action on recognition errors.
-    if(options.afterStep){const decision=await options.afterStep(step,index);if(cancelled()||decision==='cancelled')return {outcome:'cancelled',completedSteps};if(decision==='skip')return {outcome:'skip',completedSteps};}
+    if(options.afterStep){const decision=await options.afterStep(step,index);if(cancelled()||decision==='cancelled')return {outcome:'cancelled',completedSteps};if(decision==='skip'||decision==='retry-row')return {outcome:decision,completedSteps};}
     completedSteps = Math.max(completedSteps, Math.min(steps.length, index + 1));
     emit('step');
     index = next;

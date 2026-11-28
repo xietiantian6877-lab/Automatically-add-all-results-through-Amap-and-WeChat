@@ -212,7 +212,9 @@ window.createSmartMacroUi = function createSmartMacroUi(context) {
       setBusy(true);context.setSteps(steps);editingId=step.id;await context.saveNow();setBusy(false);await close();context.toast(wasEditing?'智能识别步骤已更新':'智能识别步骤已插入');
     }catch(error){setBusy(false);report(context.humanMessage(error),true)}
   }
+  let heartbeatCountdownTimer=null;
   function progress(event) {
+    clearTimeout(heartbeatCountdownTimer);heartbeatCountdownTimer=null;
     const p=event||{},status=p.status;
     if(Number.isFinite(Number(p.totalSteps)))total=Math.max(0,Number(p.totalSteps));
     if(status==='running'){completed=Number(p.completedSteps)||0;if(p.totalSteps==null)total=context.getSteps().length}
@@ -224,9 +226,18 @@ window.createSmartMacroUi = function createSmartMacroUi(context) {
     q('#macroProgressPercent').textContent=`${Math.round(percent)}%`;
     const current=Number.isInteger(p.stepIndex)?p.stepIndex+1:null;
     let label=status==='classifying'?'正在识别分类':status==='classified'?'分类已更新':status==='paused'?`已暂停${current?' · 第 '+current+' 步':''}`:status==='retrying'?`正在自动重试 ${p.retryAttempt??0}/${p.retryCount??0} 次${current?' · 第 '+current+' 步':''}`:status==='aligning'?'正在等待微信窗口自动对齐':status==='waiting'?'等待手动确认':status==='recognizing'?`第 ${current||'—'} 步 · ${p.phase==='target'?'正在查找操作目标':'正在识别条件'}`:status==='done'?'本条执行结束':status==='complete'?'全部执行完成':status==='cancelled'?'已取消执行':status==='error'?'执行中断':status==='running'?'开始执行':`正在执行${current?' · 第 '+current+' 步':''}`;
+    if(status==='heartbeat-checking')label='正在检查当前账号心跳';
+    if(status==='heartbeat-retrying')label='等待结束 · 正在重试当前账号';
+    if(status==='heartbeat-clear')label='心跳正常 · 继续执行';
+    if(status==='heartbeat-waiting'){
+      const remainingMs=Number.isFinite(Number(p.waitUntil))?Math.max(0,Number(p.waitUntil)-Date.now()):Math.max(0,Number(p.waitMs)||0),seconds=Math.ceil(remainingMs/1000),clock=Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
+      label='心跳命中 · 等待 '+clock+' 后重试当前账号';
+      if(remainingMs>0&&Number.isFinite(Number(p.waitUntil)))heartbeatCountdownTimer=setTimeout(()=>progress(p),Math.min(1000,remainingMs));
+    }
     q('#macroProgressLabel').textContent=label;
     const details=[`本套已完成 ${completed} / ${total} 步`];
     if(status==='aligning')details.push('对齐后自动继续，可随时取消');
+    if(status==='heartbeat-checking')details.push('文字检查 '+(p.attempt??0)+'/'+(p.maxAttempts??'—')+' 次','连续命中 '+(p.hits??0)+'/'+(p.confirmations??'—')+' 次');
     if(status==='recognizing')details.push(`${p.phase==='target'?'目标查找':'条件检查'} ${p.attempt??0}/${p.maxAttempts??'—'} 次`,`确认命中 ${p.hits??0}/${p.confirmations??'—'}`);
     if(p.iteration!=null&&p.totalIterations!=null)details.push(`第 ${p.iteration}/${p.totalIterations} 轮`);
     if(p.completedRows!=null&&p.totalRows!=null)details.push(`号码 ${p.completedRows}/${p.totalRows}`);

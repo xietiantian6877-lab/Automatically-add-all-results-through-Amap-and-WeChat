@@ -42,7 +42,7 @@ function fixture(options={}) {
       if(name==='./macro-runner')return require('../src/macro-runner');
       if(name==='./native-host-client')return require('../src/native-host-client');
       if(name==='node:fs/promises')return{mkdir:async()=>{},readdir:async()=>[],unlink:async file=>pendingStateWrites.delete(file),readFile:async()=>{readCount++;if(options.read)return options.read(readCount);return savedState;},writeFile:async(file,body)=>{pendingStateWrites.set(file,body);},rename:async file=>{savedState=pendingStateWrites.get(file);writes.push(JSON.parse(savedState));if(options.write)await options.write();}};
-      if (['./classification','./resource-service','./library-sync','./position-editor'].includes(name)) return require(require('node:path').join(root,'src',name)); return require(name);
+      if (['./classification','./resource-service','./library-sync','./position-editor','./recognition-heartbeat'].includes(name)) return require(require('node:path').join(root,'src',name)); return require(name);
     }
   };
   vm.createContext(sandbox);vm.runInContext(source,sandbox);

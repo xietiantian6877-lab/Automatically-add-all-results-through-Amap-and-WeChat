@@ -21,7 +21,7 @@ function setup(options = {}) {
       if (name === './macro-runner') return require('../src/macro-runner');
       if (name === './native-host-client') return require('../src/native-host-client');
       if (name === 'node:fs/promises') return { readFile: options.readState || (async () => JSON.stringify({ recording: [], skipRecording: [] })) };
-      if (['./classification','./resource-service','./library-sync','./position-editor'].includes(name)) return require(require('node:path').join(root,'src',name)); return require(name);
+      if (['./classification','./resource-service','./library-sync','./position-editor','./recognition-heartbeat'].includes(name)) return require(require('node:path').join(root,'src',name)); return require(name);
     }
   };
   vm.createContext(sandbox); vm.runInContext(source, sandbox);
